@@ -28,7 +28,7 @@ from tynex.ai.models import resolve_model
 from tynex.ai.types import ToolResultMessage, UserMessage
 from tynex.coding.agent_session import AgentSession
 from tynex.coding.tools.shell import shell_name
-from tynex.tui.app import InteractiveApp
+from tynex.tui.app import APPROVAL_QUESTION, InteractiveApp
 from tynex.tui.prompt import ALIASES, COMMANDS, TynexCompleter
 from tynex.tui.select import select_option
 
@@ -150,6 +150,13 @@ class Ui:
 
     def wait_for(self, text: str) -> None:
         self.wait(lambda: text in self.transcript(), f"{text!r} in the transcript")
+
+    def wait_for_approval(self) -> None:
+        """Wait until the nested approval prompt is accepting input."""
+        self.wait(
+            lambda: self.prompt_running and getattr(self.app._input, "_prefix", None) == APPROVAL_QUESTION,
+            "the approval prompt",
+        )
 
     def wait_idle(self) -> None:
         self.wait(lambda: not self.app._busy(), "the agent run to finish")
@@ -519,6 +526,7 @@ def test_approval_panel_answers_and_runs_the_tool(ui):
     assert "permissions ask" in app.transcript()  # the banner shows the active mode
     app.run_line("run it")
     app.wait_for("approval needed")
+    app.wait_for_approval()
     app.answer("y")  # typed into the approval question on the input line
     app.wait_for("approved and done")
     app.wait_idle()
@@ -546,6 +554,7 @@ def test_session_approval_skips_the_second_question(ui):
     app = ui(tool_names=[shell_name], mode="ask")
     app.run_line("run both")
     app.wait_for("approval needed")
+    app.wait_for_approval()
     app.answer("a")  # allow for the rest of the session
     app.wait_for("both ran")
     app.wait_idle()
@@ -571,6 +580,7 @@ def test_denied_approval_does_not_run_the_tool(ui):
     app = ui(tool_names=[shell_name], mode="ask")
     app.run_line("run it")
     app.wait_for("approval needed")
+    app.wait_for_approval()
     app.answer("n")
     app.wait_for("understood")
     app.wait_idle()
