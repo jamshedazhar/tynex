@@ -69,15 +69,11 @@ def _providers_section(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def _catalog_fetched_at(data: dict[str, Any]) -> float:
+    """When the shared catalog was fetched; live provider entries keep their own timestamps."""
     catalog = data.get("catalog") if isinstance(data.get("catalog"), dict) else {}
-    timestamps: list[float] = []
     with contextlib.suppress(TypeError, ValueError):
-        timestamps.append(float(catalog.get("fetchedAt") or 0.0))
-    for entry in _providers_section(data).values():
-        if isinstance(entry, dict):
-            with contextlib.suppress(TypeError, ValueError):
-                timestamps.append(float(entry.get("fetchedAt") or 0.0))
-    return max(timestamps, default=0.0)
+        return float(catalog.get("fetchedAt") or 0.0)
+    return 0.0
 
 
 def _models_from_entry(provider: str, entry: dict[str, Any], spec: ProviderSpec | None) -> list[Model]:

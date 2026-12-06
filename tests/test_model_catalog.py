@@ -258,6 +258,29 @@ def test_ensure_catalog_refreshes_a_stale_cache(tynex_config, monkeypatch):
     assert [m.id for m in model_registry.models_for_provider("openai")] == ["gpt-newer"]
 
 
+def test_ensure_catalog_refreshes_when_only_the_shared_catalog_is_stale(tynex_config, monkeypatch):
+    monkeypatch.setattr(model_catalog, "fetch_catalog", lambda **kwargs: CATALOG)
+    ensure_catalog({})
+    data = json.loads((tynex_config / "models.json").read_text(encoding="utf-8"))
+    data["catalog"]["fetchedAt"] = time.time() - model_catalog.CACHE_TTL_SECONDS * 2
+    data["providers"]["ollama"] = {"fetchedAt": time.time(), "models": [{"id": "local"}]}
+    (tynex_config / "models.json").write_text(json.dumps(data), encoding="utf-8")
+    model_catalog.reset_catalog_state()
+    model_registry.reset_dynamic_models()
+
+    calls: list[bool] = []
+    changed = {"openai": {**CATALOG["openai"], "models": {"gpt-newer": {"id": "gpt-newer", "tool_call": True}}}}
+
+    def fetch(**kwargs):
+        calls.append(True)
+        return changed
+
+    monkeypatch.setattr(model_catalog, "fetch_catalog", fetch)
+    assert ensure_catalog({}) is None
+    assert calls == [True]
+    assert [m.id for m in model_registry.models_for_provider("openai")] == ["gpt-newer"]
+
+
 def test_ensure_catalog_falls_back_to_a_stale_cache_on_failure(tynex_config, monkeypatch):
     monkeypatch.setattr(model_catalog, "fetch_catalog", lambda **kwargs: CATALOG)
     ensure_catalog({})
