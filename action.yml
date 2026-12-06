@@ -1,0 +1,70 @@
+name: Tynex
+description: Run a prompt with Tynex in CI.
+author: Tynex contributors
+branding:
+  icon: terminal
+  color: purple
+
+inputs:
+  prompt:
+    description: Prompt passed to `tynex -p`.
+    required: true
+  model:
+    description: Model reference, e.g. anthropic/claude-sonnet-4-6. Empty uses settings.
+    required: false
+    default: ""
+  permission-mode:
+    description: plan, ask, accept-edits, or bypass.
+    required: false
+    default: plan
+  project:
+    description: Load project settings, permissions, extensions, prompts, skills, context files, and built-in skills.
+    required: false
+    default: "false"
+  args:
+    description: Extra CLI flags, e.g. --budget cost=0.50.
+    required: false
+    default: ""
+  version:
+    description: Tynex version to install, or "latest".
+    required: false
+    default: 0.3.0
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v10.3.0
+      with:
+        enable-cache: false
+    - name: Run Tynex
+      shell: bash
+      env:
+        TYNEX_PROMPT: ${{ inputs.prompt }}
+        TYNEX_MODEL: ${{ inputs.model }}
+        TYNEX_MODE: ${{ inputs.permission-mode }}
+        TYNEX_PROJECT: ${{ inputs.project }}
+        TYNEX_ARGS: ${{ inputs.args }}
+        TYNEX_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        if [[ "$TYNEX_ARGS" =~ (^|[[:space:]])--([[:space:]]|$) ]] || [[ "$TYNEX_ARGS" =~ (^|[[:space:]])--(permission-mode|no-project|no-session|no-mcp|model|plan)(=|[[:space:]]|$) ]]; then
+          echo "::error::args may not override the action security flags or contain --; use the typed inputs."
+          exit 2
+        fi
+        spec="tynex[cli]"
+        if [ "$TYNEX_VERSION" != "latest" ]; then
+          spec="tynex[cli]==$TYNEX_VERSION"
+        fi
+        args=(-p --no-session --no-mcp --permission-mode "$TYNEX_MODE")
+        if [ "$TYNEX_PROJECT" != "true" ]; then
+          args+=(--no-project)
+        fi
+        if [ -n "$TYNEX_MODEL" ]; then
+          args+=(--model "$TYNEX_MODEL")
+        fi
+        if [ -n "$TYNEX_ARGS" ]; then
+          # Word splitting is intentional: args is the documented escape hatch.
+          read -r -a extra <<< "$TYNEX_ARGS"
+          args+=("${extra[@]}")
+        fi
+        uvx --from "$spec" tynex "${args[@]}" -- "$TYNEX_PROMPT"
