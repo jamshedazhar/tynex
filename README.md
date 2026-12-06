@@ -11,7 +11,6 @@ The same agent loop backs the interactive TUI, headless CLI modes and an embedda
 
 <p align="center">
   <a href="https://github.com/jamshedazhar/tynex/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/jamshedazhar/tynex/ci.yml?branch=main&label=CI" alt="CI"></a>
-  <a href="https://codecov.io/gh/jamshedazhar/tynex"><img src="https://codecov.io/gh/jamshedazhar/tynex/branch/main/graph/badge.svg" alt="Coverage"></a>
   <a href="https://pypi.org/project/tynex/"><img src="https://img.shields.io/pypi/v/tynex" alt="PyPI"></a>
   <a href="https://pypi.org/project/tynex/"><img src="https://img.shields.io/pypi/pyversions/tynex" alt="Python versions"></a>
   <a href="https://github.com/jamshedazhar/tynex/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License"></a>
