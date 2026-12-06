@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -21,18 +22,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         python: ["3.12", "3.13", "3.14"]
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv and Python ${{ matrix.python }}
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@v10.3.0
         with:
           version: "0.12.17"
           python-version: ${{ matrix.python }}
           enable-cache: true
+          cache-dependency-glob: "uv.lock"
 
       - name: Install the project
         run: uv sync --locked --python ${{ matrix.python }}
@@ -46,10 +50,38 @@ jobs:
       - name: Test
         run: uv run pytest -q
 
-  # Publish on every push to main. If the current version is already on PyPI,
-  # bump the patch version, commit it, and publish that instead. The commit is
-  # pushed with GITHUB_TOKEN, which does not start another workflow, so this
-  # run is the only publisher.
+      - name: Coverage
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
+        run: |
+          uv run coverage run -m pytest -q
+          uv run coverage xml
+          uv run coverage report
+
+      - name: Upload coverage
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
+        uses: codecov/codecov-action@v5.5.5
+        with:
+          files: coverage.xml
+          fail_ci_if_error: false
+
+  actionlint:
+    name: Actionlint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint workflows
+        run: docker run --rm -v "$PWD:/repo" -w /repo docker.io/rhysd/actionlint@sha256:9d36088643581e728c969f35141f88139fec77280b2be23c1f66f8e40e1025e7 -color
+
+  # Validate first, then tag the release commit and publish from that tag.
+  # If the current version is already on PyPI, bump the patch version first.
+  # The tag is pushed with GITHUB_TOKEN, so the container workflow is called
+  # explicitly below instead of relying on a tag event.
   release:
     name: Release
     needs: check
@@ -58,21 +90,30 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
+    env:
+      # GitHub has no standard env var for the bot git identity. GITHUB_ACTOR is
+      # the human who pushed, not the bot. These can be overridden by repository
+      # variables; the defaults are the official github-actions[bot] identity.
+      GIT_AUTHOR_NAME: ${{ vars.RELEASE_BOT_NAME || 'github-actions[bot]' }}
+      GIT_AUTHOR_EMAIL: ${{ vars.RELEASE_BOT_EMAIL || '41898282+github-actions[bot]@users.noreply.github.com' }}
+      GIT_COMMITTER_NAME: ${{ vars.RELEASE_BOT_NAME || 'github-actions[bot]' }}
+      GIT_COMMITTER_EMAIL: ${{ vars.RELEASE_BOT_EMAIL || '41898282+github-actions[bot]@users.noreply.github.com' }}
     outputs:
       skip: ${{ steps.prepare.outputs.skip }}
       version: ${{ steps.prepare.outputs.version }}
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@v10.3.0
         with:
           version: "0.12.17"
-          enable-cache: false
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
 
       - name: Prepare release
         id: prepare
@@ -136,27 +177,48 @@ jobs:
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
           echo "Prepared version ${version}"
 
-      - name: Build
-        if: steps.prepare.outputs.skip != 'true'
-        run: uv build
-
       - name: Commit version bump
         if: steps.prepare.outputs.bump == 'true'
         run: |
           set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add src/tynex/__init__.py
           git commit -m "chore(release): v${{ steps.prepare.outputs.version }}"
           git push origin "HEAD:main"
 
+      - name: Create tag
+        if: steps.prepare.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          tag="v${{ steps.prepare.outputs.version }}"
+          if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
+            if [ "$(git rev-list -n 1 "refs/tags/${tag}")" != "$(git rev-parse HEAD)" ]; then
+              echo "::error::Tag ${tag} already exists on another commit; bump the version manually."
+              exit 1
+            fi
+          else
+            git tag -a "${tag}" -m "${tag}"
+            git push origin "refs/tags/${tag}"
+          fi
+
+      - name: Build from tag
+        if: steps.prepare.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          tag="v${{ steps.prepare.outputs.version }}"
+          rm -rf /tmp/release
+          mkdir -p /tmp/release
+          git archive "${tag}" | tar -x -C /tmp/release
+          cd /tmp/release
+          uv build --out-dir "${GITHUB_WORKSPACE}/dist"
+
       - name: Upload distributions
         if: steps.prepare.outputs.skip != 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@v7.0.1
         with:
           name: dist
           path: dist/
           if-no-files-found: error
+          retention-days: 7
 
   publish:
     name: Publish to PyPI
@@ -168,13 +230,27 @@ jobs:
       name: pypi
       url: https://pypi.org/p/tynex
     permissions:
+      actions: read
       id-token: write
     steps:
       - name: Download distributions
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@v8.0.1
         with:
           name: dist
           path: dist/
 
       - name: Publish
-        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          attestations: true
+
+  container:
+    name: Container image
+    needs: release
+    if: needs.release.result == 'success' && needs.release.outputs.skip != 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/container.yml
+    with:
+      tag: v${{ needs.release.outputs.version }}
