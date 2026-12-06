@@ -1,0 +1,17 @@
+{
+  "providers": {
+    "my-llm": {
+      "api": "openai-completions",
+      "baseUrl": "https://my-llm.example.com/v1",
+      "apiKeyEnv": ["MY_LLM_API_KEY"],
+      "models": [
+        {
+          "id": "gpt-oss-120b",
+          "name": "gpt-oss-120b",
+          "contextWindow": 200000,
+          "maxTokens": 16384
+        }
+      ]
+    }
+  }
+}

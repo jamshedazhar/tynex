@@ -71,7 +71,7 @@ def approve(request: PermissionRequest) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Tynex SDK example")
-    parser.add_argument("-m", "--model", default="anthropic/claude-sonnet-4-5", help="provider/model-id to use")
+    parser.add_argument("-m", "--model", default="anthropic/claude-sonnet-4-6", help="provider/model-id to use")
     parser.add_argument("--budget", default="cost=0.50", help="cap: cost=USD or tokens=N")
     parser.add_argument("--permission-mode", default="ask", help="plan, ask, accept-edits or bypass")
     parser.add_argument("prompt", nargs="*", help="prompt to send (defaults to a repository tour)")
