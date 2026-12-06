@@ -12,7 +12,7 @@
 - Type-to-filter selectors, with configured and local providers first.
 - Documentation site, provider guide, SDK guide, recipes, roadmap, and release checklist.
 - GitHub Action, Dockerfile, and GHCR container workflow.
-- Codecov upload, issue/PR templates, security and contribution guides.
+- Issue/PR templates, security and contribution guides.
 - `py.typed` and a Documentation project URL.
 - `--no-project` to run without project settings, permissions, extensions, prompts, skills, or context files.
 

@@ -54,15 +54,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
         run: |
           uv run coverage run -m pytest -q
-          uv run coverage xml
           uv run coverage report
-
-      - name: Upload coverage
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
-        uses: codecov/codecov-action@v5.5.5
-        with:
-          files: coverage.xml
-          fail_ci_if_error: false
 
   actionlint:
     name: Actionlint
@@ -79,7 +71,8 @@ jobs:
         run: docker run --rm -v "$PWD:/repo" -w /repo docker.io/rhysd/actionlint@sha256:9d36088643581e728c969f35141f88139fec77280b2be23c1f66f8e40e1025e7 -color
 
   # Validate first, then tag the release commit and publish from that tag.
-  # If the current version is already on PyPI, bump the patch version first.
+  # Version bumps happen in the release PR because main is protected. If the
+  # version is already on PyPI, skip instead of committing to main.
   # The tag is pushed with GITHUB_TOKEN, so the container workflow is called
   # explicitly below instead of relying on a tag event.
   release:
@@ -120,7 +113,6 @@ jobs:
         run: |
           set -euo pipefail
           echo "skip=false" >> "${GITHUB_OUTPUT}"
-          echo "bump=false" >> "${GITHUB_OUTPUT}"
 
           version=$(sed -n 's/^__version__ = "\([^"]*\)"$/\1/p' src/tynex/__init__.py | head -n1)
           if [ -z "${version}" ]; then
@@ -138,52 +130,14 @@ jobs:
             python3 -c 'import json, sys; data = json.load(open("/tmp/tynex-pypi.json", encoding="utf-8")); raise SystemExit(0 if sys.argv[1] in data.get("releases", {}) else 1)' "${candidate}"
           }
 
-          bump=false
-          # GITHUB_TOKEN pushes do not start other workflows, but this keeps
-          # manual re-runs of a release commit idempotent.
-          is_release_commit=false
-          if git log -1 --pretty=%s | grep -q '^chore(release):'; then
-            is_release_commit=true
-          fi
-
           if pypi_has_version "${version}"; then
-            if [ "${is_release_commit}" = "true" ]; then
-              echo "Version ${version} is already on PyPI; nothing to do."
-              echo "skip=true" >> "${GITHUB_OUTPUT}"
-              exit 0
-            fi
-
-            if ! [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "::error::Cannot auto-bump ${version}; bump __version__ manually."
-              exit 1
-            fi
-
-            base=${version%.*}
-            patch=${version##*.}
-            while pypi_has_version "${base}.${patch}"; do
-              patch=$((patch + 1))
-            done
-            version="${base}.${patch}"
-            bump=true
-
-            sed -i "s/^__version__ = \"[^\"]*\"$/__version__ = \"${version}\"/" src/tynex/__init__.py
-            if ! grep -q "^__version__ = \"${version}\"$" src/tynex/__init__.py; then
-              echo "::error::Failed to update __version__ to ${version}"
-              exit 1
-            fi
+            echo "Version ${version} is already on PyPI; skipping release."
+            echo "skip=true" >> "${GITHUB_OUTPUT}"
+            exit 0
           fi
 
-          echo "bump=${bump}" >> "${GITHUB_OUTPUT}"
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
           echo "Prepared version ${version}"
-
-      - name: Commit version bump
-        if: steps.prepare.outputs.bump == 'true'
-        run: |
-          set -euo pipefail
-          git add src/tynex/__init__.py
-          git commit -m "chore(release): v${{ steps.prepare.outputs.version }}"
-          git push origin "HEAD:main"
 
       - name: Create tag
         if: steps.prepare.outputs.skip != 'true'

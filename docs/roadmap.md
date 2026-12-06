@@ -10,7 +10,7 @@ Released 2026-12-06.
 - Provider-first onboarding, `tynex demo`, `tynex doctor`, `tynex init`.
 - Documentation site, provider guide, SDK guide, recipes.
 - GitHub Action and Docker image.
-- Codecov, security and contribution files.
+- Security and contribution files.
 
 ## Next
 
