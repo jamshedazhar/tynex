@@ -1,0 +1,60 @@
+name: Bug report
+description: Report a reproducible problem with Tynex.
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please remove API keys, tokens, private prompts, and customer data before posting.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `tynex ...`
+        2. ...
+        3. See error
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Tynex version
+      description: Output of `tynex --version`.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS, Python, and shell
+      placeholder: Windows 11, Python 3.13.5, PowerShell 7
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: Provider and model
+      placeholder: anthropic/claude-sonnet-4-6
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant output
+      description: Paste the error, transcript, or `tynex doctor` output. Redact secrets.
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I removed secrets and private data from this report.
+          required: true
+        - label: I searched existing issues.
+          required: true

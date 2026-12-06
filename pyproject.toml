@@ -39,6 +39,7 @@ classifiers = [
     "Topic :: Software Development :: Libraries :: Python Modules",
     "Topic :: Terminals",
     "Topic :: Utilities",
+    "Typing :: Typed",
 ]
 # Keep the base install lean: the embedding SDK needs the HTTP adapter (which
 # also powers keyless web search and page reading) and the in-process search
@@ -62,6 +63,7 @@ tynex = "tynex.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/jamshedazhar/tynex#readme"
+Documentation = "https://jamshedazhar.github.io/tynex/"
 Repository = "https://github.com/jamshedazhar/tynex"
 Issues = "https://github.com/jamshedazhar/tynex/issues"
 Changelog = "https://github.com/jamshedazhar/tynex/releases"

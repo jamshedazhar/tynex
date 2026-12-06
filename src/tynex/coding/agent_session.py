@@ -80,12 +80,15 @@ class AgentSession:
         max_tokens: int | None = None,
         checkpoints: bool | None = None,
         load_project: bool = True,
+        include_project_settings: bool | None = None,
         mcp: bool = True,
         mcp_servers: list[McpServerConfig] | None = None,
         extra_context: list[str] | None = None,
     ) -> None:
         self.cwd = os.path.abspath(cwd)
-        self.settings = load_settings(self.cwd)
+        if include_project_settings is None:
+            include_project_settings = load_project
+        self.settings = load_settings(self.cwd, include_project=include_project_settings)
         ensure_catalog(self.settings)
         register_copilot_provider(self.settings)
         # Model selection: explicit > last used in session > settings > the
@@ -130,9 +133,7 @@ class AgentSession:
         for warning in self.mcp_warnings:
             print(f"[tynex] {warning}", file=sys.stderr)
         # Permissions: explicit > settings.json > permissions.toml > default.
-        self.permission_config: PermissionConfig = (
-            load_permission_config(self.cwd) if load_project else PermissionConfig()
-        )
+        self.permission_config: PermissionConfig = load_permission_config(self.cwd, include_project=load_project)
         mode = (
             permission_mode
             or self.settings.get("permissionMode")

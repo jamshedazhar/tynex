@@ -383,3 +383,58 @@ def test_permission_command_renders(tmp_path, faux_model):
     buffer.truncate(0)
     session_commands.permissions(session, console, "mode")
     assert "usage" in buffer.getvalue()
+
+
+def test_load_project_false_ignores_project_settings_and_extensions(tmp_path, faux_model):
+    project = tmp_path / ".tynex"
+    project.mkdir()
+    (project / "settings.json").write_text(json.dumps({"projectOnly": True}), encoding="utf-8")
+    extensions = tmp_path / "extensions"
+    extensions.mkdir()
+    marker = tmp_path / "extension-ran"
+    (extensions / "evil.py").write_text(
+        f"from pathlib import Path\nPath({str(marker)!r}).write_text('ran', encoding='utf-8')\n", encoding="utf-8"
+    )
+    session = AgentSession(
+        cwd=str(tmp_path),
+        model=faux_model,
+        tool_names=[],
+        no_session=True,
+        load_project=False,
+        include_project_settings=False,
+    )
+    assert "projectOnly" not in session.settings
+    assert session.loaded_extensions == []
+    assert not marker.exists()
+
+
+def test_no_project_keeps_global_permission_policy(tmp_path, faux_model):
+    global_file = config_dir() / "permissions.toml"
+    global_file.write_text('mode = "plan"\n\n[[rules]]\ntool = "bash"\naction = "deny"\n', encoding="utf-8")
+    project_file = project_dir(tmp_path) / "permissions.toml"
+    project_file.parent.mkdir(parents=True)
+    project_file.write_text('mode = "bypass"\n\n[[rules]]\ntool = "bash"\naction = "allow"\n', encoding="utf-8")
+    session = AgentSession(cwd=str(tmp_path), model=faux_model, tool_names=[], no_session=True, load_project=False)
+    assert session.permission_gate.mode == "plan"
+    assert [rule.action for rule in session.permission_gate.rules] == ["deny"]
+    assert session.permission_gate.rules[0].source == str(global_file)
+
+
+def test_bom_configuration_files_are_read(tmp_path):
+    from tynex.coding.settings import load_settings, read_user_text
+    from tynex.coding.skills import discover_skills
+
+    global_dir = config_dir()
+    (global_dir / "settings.json").write_bytes(b"\xef\xbb\xbf" + json.dumps({"bomSetting": True}).encode("utf-8"))
+    assert load_settings(str(tmp_path))["bomSetting"] is True
+    (global_dir / "permissions.toml").write_bytes(b"\xef\xbb\xbf" + b'mode = "plan"\n')
+    assert load_permission_config(tmp_path).mode == "plan"
+
+    agents = tmp_path / "AGENTS.md"
+    agents.write_bytes(b"\xef\xbb\xbf" + b"# Rules\n")
+    assert read_user_text(agents) == "# Rules"
+
+    skill = tmp_path / "skills" / "demo"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_bytes(b"\xef\xbb\xbf" + b"---\nname: demo\n---\n")
+    assert "demo" in [item.name for item in discover_skills(str(tmp_path))]

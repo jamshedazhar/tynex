@@ -7,7 +7,7 @@
         \"\"\"Add two numbers.\"\"\"
         return a + b
 
-    agent = Agent(model="anthropic/claude-sonnet-4-5", tools=[add])
+    agent = Agent(model="anthropic/claude-sonnet-4-6", tools=[add])
     print(agent.run("What is 2 + 3?").text)
 
     # async

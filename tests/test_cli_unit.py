@@ -210,7 +210,7 @@ def test_print_models_filters_to_one_provider(monkeypatch, capsys):
 
 def test_cli_models_and_sessions_subcommands(fake_session, monkeypatch):
     calls: list[str] = []
-    monkeypatch.setattr(cli_mod, "print_models", lambda settings, provider: calls.append("models"))
+    monkeypatch.setattr(cli_mod, "print_models", lambda settings, provider, **kw: calls.append("models"))
     monkeypatch.setattr(cli_mod, "print_sessions", lambda cwd: calls.append("sessions"))
 
     assert cli_mod.main(["models"]) == 0
@@ -482,3 +482,65 @@ def test_cli_explains_a_level_the_model_does_not_offer(fake_session, monkeypatch
     assert result.exit_code == 0, result.output
     assert "not offered by" in result.stderr and "using 'high'" in result.stderr
     assert "needs a reasoning model" not in result.stderr
+
+
+def test_demo_runs_offline(fake_session, capsys):
+    assert cli_mod.main(["demo"]) == 0
+    output = capsys.readouterr().out
+    assert "Tynex demo" in output
+    session = FakeAgentSession.last
+    assert session is not None
+    assert session.model.provider == "faux" and session.model.api == "faux"
+    assert session.kwargs["tool_names"] == ["read"]
+
+
+def test_doctor_reports_setup(capsys):
+    assert cli_mod.main(["doctor"]) == 0
+    output = capsys.readouterr().out
+    assert "[ok] Python" in output
+    assert "catalog" in output
+    assert "workspace" in output
+
+
+def test_init_creates_project_files(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert cli_mod.main(["init"]) == 0
+    assert (tmp_path / ".tynex" / "settings.json").exists()
+    assert (tmp_path / ".tynex" / "permissions.toml").exists()
+    assert (tmp_path / "AGENTS.md").exists()
+
+    assert cli_mod.main(["init"]) == 0
+    assert "skipped" in capsys.readouterr().out
+
+
+def test_models_configured_filters_providers(monkeypatch, capsys):
+    monkeypatch.setattr(cli_mod, "ensure_catalog", lambda *args, **kwargs: None)
+    monkeypatch.setattr(cli_mod, "providers", lambda: ["anthropic", "openai"])
+    monkeypatch.setattr(cli_mod, "resolve_api_key", lambda provider, settings: "k" if provider == "openai" else None)
+    monkeypatch.setattr(cli_mod, "models_for_provider", lambda provider: [])
+    cli_mod.print_models({}, configured=True)
+    output = capsys.readouterr().out
+    assert "openai" in output
+    assert "anthropic" not in output
+
+
+def test_cli_no_project_disables_project_loading(fake_session):
+    result = runner.invoke(cli_mod.cli, ["-p", "--model", "faux/test", "--no-project", "hi"])
+    assert result.exit_code == 0, result.output
+    assert FakeAgentSession.last.kwargs["load_project"] is False
+    assert FakeAgentSession.last.kwargs["include_project_settings"] is False
+
+
+def test_cli_default_loads_project(fake_session):
+    result = runner.invoke(cli_mod.cli, ["-p", "--model", "faux/test", "hi"])
+    assert result.exit_code == 0, result.output
+    assert FakeAgentSession.last.kwargs["load_project"] is True
+    assert FakeAgentSession.last.kwargs["include_project_settings"] is True
+
+
+def test_settings_can_skip_the_project_layer(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".tynex").mkdir()
+    (tmp_path / ".tynex/settings.json").write_text(json.dumps({"projectOnly": True}), encoding="utf-8")
+    assert "projectOnly" not in cli_mod._settings(include_project=False)
+    assert cli_mod._settings(include_project=True)["projectOnly"] is True

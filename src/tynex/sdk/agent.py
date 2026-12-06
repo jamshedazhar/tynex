@@ -8,7 +8,7 @@
         \"\"\"Current weather for a city.\"\"\"
         return f"22°C and sunny in {city}"
 
-    agent = Agent(model="anthropic/claude-sonnet-4-5", tools=[get_weather])
+    agent = Agent(model="anthropic/claude-sonnet-4-6", tools=[get_weather])
     result = agent.run("How is the weather in Paris?")
     print(result.text)
 
@@ -110,7 +110,7 @@ class Agent:
         self.cwd = os.path.abspath(cwd or os.getcwd())
         self.on_event = on_event
         self._run_lock = threading.Lock()
-        resolved = self._resolve_model(model, self.cwd)
+        resolved = self._resolve_model(model, self.cwd, load_project)
         builtin: list[AgentTool] = []
         if coding_tools:
             from tynex.coding.tools import create_tools  # only needed when the coding tools are requested
@@ -143,6 +143,7 @@ class Agent:
             max_tokens=max_tokens,
             checkpoints=checkpoints,
             load_project=load_project,
+            include_project_settings=load_project,
             mcp=mcp,
             mcp_servers=mcp_servers,
         )
@@ -152,10 +153,10 @@ class Agent:
 
     # -- construction helpers ------------------------------------------------
     @staticmethod
-    def _resolve_model(model: str | Model | None, cwd: str) -> Model | None:
+    def _resolve_model(model: str | Model | None, cwd: str, load_project: bool) -> Model | None:
         if model is None or isinstance(model, Model):
             return model
-        settings = load_settings(cwd)
+        settings = load_settings(cwd, include_project=load_project)
         register_custom_providers(settings.get("providers") or {})
         try:
             return resolve_model_retry(str(model), settings)

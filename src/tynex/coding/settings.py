@@ -9,7 +9,7 @@ from typing import Any
 
 def _read_json(path: Path) -> dict[str, Any]:
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8-sig") as fh:
             data = json.load(fh)
         return data if isinstance(data, dict) else {}
     except (FileNotFoundError, json.JSONDecodeError, OSError):
@@ -26,9 +26,11 @@ def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any
     return merged
 
 
-def load_settings(cwd: str) -> dict[str, Any]:
-    """Tynex's shipped defaults overridden by global settings, then by project settings."""
-    user = _deep_merge(_read_json(settings_path()), _read_json(project_dir(cwd) / "settings.json"))
+def load_settings(cwd: str, include_project: bool = True) -> dict[str, Any]:
+    """Shipped defaults, then global settings, then project settings when included."""
+    user = _read_json(settings_path())
+    if include_project:
+        user = _deep_merge(user, _read_json(project_dir(cwd) / "settings.json"))
     return _deep_merge(default_settings(), user)
 
 
@@ -248,7 +250,7 @@ def find_files(path_glob: str, cwd: str | Path | None = None, *, one: bool = Fal
 def read_user_text(path: Path) -> str | None:
     """File text with surrounding whitespace stripped; ``None`` if unreadable or empty."""
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8-sig")
     except OSError:
         return None
     return text.strip() or None

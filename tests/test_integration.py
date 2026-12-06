@@ -626,7 +626,7 @@ def test_cli_help_and_error_exit_codes(tmp_path):
     assert help_result.returncode == 0
     assert "Usage: tynex" in help_result.stdout
     assert "Commands:" in help_result.stdout
-    for command in ("login", "logout", "mcp", "models", "sessions"):
+    for command in ("demo", "doctor", "init", "login", "logout", "mcp", "models", "sessions"):
         assert command in help_result.stdout
     for option in ("--resume", "--json", "--permission-mode", "--budget"):
         assert option in help_result.stdout

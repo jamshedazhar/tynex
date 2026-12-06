@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from tynex.agent.permissions import PermissionRule, normalize_mode
-from tynex.coding.settings import config_dir, find_files
+from tynex.coding.settings import builtin_dir, config_dir, find_files
 
 RULES_FILENAME = "permissions.toml"
 ACTIONS = ("allow", "ask", "deny")
@@ -21,11 +21,12 @@ class PermissionConfig:
     files: list[str] = field(default_factory=list)
 
 
-def config_paths(cwd: str | Path) -> list[Path]:
-    """Global rules first, then project rules (project files win — evaluated later)."""
-    candidates: list[Path] = [config_dir() / RULES_FILENAME]
-    found = find_files(RULES_FILENAME, cwd)
-    candidates.extend(found if isinstance(found, list) else [found])
+def config_paths(cwd: str | Path, *, include_project: bool = True) -> list[Path]:
+    """Global and built-in rules first, then project rules (project files win — evaluated later)."""
+    candidates: list[Path] = [config_dir() / RULES_FILENAME, builtin_dir() / RULES_FILENAME]
+    if include_project:
+        found = find_files(RULES_FILENAME, cwd)
+        candidates.extend(found if isinstance(found, list) else [found])
     seen: set[str] = set()
     paths: list[Path] = []
     for path in candidates:
@@ -37,13 +38,13 @@ def config_paths(cwd: str | Path) -> list[Path]:
     return paths
 
 
-def load_permission_config(cwd: str | Path) -> PermissionConfig:
-    """Parse every rules file; invalid entries become warnings, never crashes."""
+def load_permission_config(cwd: str | Path, *, include_project: bool = True) -> PermissionConfig:
+    """Parse global and built-in rules, then project rules when included; invalid entries become warnings."""
     config = PermissionConfig()
-    for path in config_paths(cwd):
+    for path in config_paths(cwd, include_project=include_project):
         config.files.append(str(path))
         try:
-            data = tomllib.loads(path.read_text(encoding="utf-8"))
+            data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
         except (OSError, tomllib.TOMLDecodeError) as exc:
             config.warnings.append(f"{path}: {exc}")
             continue

@@ -1,0 +1,39 @@
+# Zensical reads this file directly.
+site_name: Tynex
+site_description: A minimal, auditable terminal coding agent harness in Python.
+site_url: https://jamshedazhar.github.io/tynex/
+repo_url: https://github.com/jamshedazhar/tynex
+repo_name: jamshedazhar/tynex
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.highlight
+  palette:
+    - scheme: slate
+      primary: cyan
+      accent: green
+
+nav:
+  - Home: index.md
+  - Quickstart: quickstart.md
+  - User guide: user-guide.md
+  - Providers: providers.md
+  - SDK: sdk.md
+  - Recipes: recipes.md
+  - GitHub Action: github-action.md
+  - Security: security.md
+  - Roadmap: roadmap.md
+  - Contributing: contributing.md
+  - Releasing: releasing.md
+
+markdown_extensions:
+  - admonition
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences

@@ -115,7 +115,9 @@ def interactive_login(
         echo(f"No sign-in flow is available for {provider_label(provider)} yet.")
         return None
     if method == 1:
-        choices = api_key_providers()
+        choices = sorted(
+            api_key_providers(), key=lambda provider: (not resolve_api_key(provider, settings), provider.casefold())
+        )
         index = select(
             "API key for which provider?", [f"{provider_label(name)}  —  {login_hint(name)}" for name in choices]
         )

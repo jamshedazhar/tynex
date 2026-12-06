@@ -18,7 +18,7 @@ from tynex.ai.models import (
 from tynex.http import Client, get_json
 
 CATALOG_URL = "https://models.dev/api.json"
-CATALOG_TIMEOUT = 30.0
+CATALOG_TIMEOUT = 10.0
 DEFAULT_TIMEOUT = 15.0
 
 _NPM_APIS = {

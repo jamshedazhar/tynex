@@ -6,6 +6,7 @@ import os
 import shutil
 import signal
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable
@@ -23,12 +24,14 @@ from tynex import __version__
 from tynex.agent.budget import parse_budget
 from tynex.agent.permissions import PERMISSION_MODES
 from tynex.ai.models import (
+    Model,
     default_model_for_provider,
     format_model,
     format_model_details,
     models_for_provider,
     provider_api_key_env,
     provider_label,
+    provider_spec,
     providers,
     register_custom_providers,
 )
@@ -39,6 +42,7 @@ from tynex.coding.mcp_settings import builtin_catalog, builtin_status, runtime_p
 from tynex.coding.model_catalog import ensure_catalog, ensure_models, resolve_model_retry
 from tynex.coding.session import find_session, latest_session_file, list_sessions
 from tynex.coding.settings import (
+    config_dir,
     load_settings,
     project_dir,
     read_settings_file,
@@ -55,6 +59,7 @@ from tynex.coding.signin import (
     register_copilot_provider,
     signed_in_providers,
 )
+from tynex.coding.tools.shell import shell_name
 from tynex.tui.select import select_option
 
 CONTEXT_SETTINGS = {"help_option_names": ["-h", "--help"]}
@@ -101,15 +106,15 @@ class CliError(click.ClickException):
         click.echo(f"tynex: {self.format_message()}", err=True)
 
 
-def _settings() -> dict[str, Any]:
-    settings = load_settings(os.getcwd())
+def _settings(include_project: bool = True) -> dict[str, Any]:
+    settings = load_settings(os.getcwd(), include_project=include_project)
     register_custom_providers(settings.get("providers") or {})
     ensure_catalog(settings)
     register_copilot_provider(settings)
     return settings
 
 
-def print_models(settings: dict[str, Any], provider: str | None = None) -> None:
+def print_models(settings: dict[str, Any], provider: str | None = None, *, configured: bool = False) -> None:
     if provider:
         ensure_catalog(settings)
         if provider not in providers():
@@ -125,7 +130,20 @@ def print_models(settings: dict[str, Any], provider: str | None = None) -> None:
     note = ensure_catalog(settings)
     if note:
         click.echo(f"({note})", err=True)
-    for name in providers():
+    names = providers()
+    if configured:
+
+        def has_credentials(name: str) -> bool:
+            spec = provider_spec(name)
+            return bool(
+                resolve_api_key(name, settings) or name in NO_KEY_PROVIDERS or (spec is not None and spec.local)
+            )
+
+        names = [name for name in names if has_credentials(name)]
+        if not names:
+            click.echo("No configured providers. Run `tynex login` or set a provider API key.")
+            return
+    for name in names:
         models = models_for_provider(name)
         count = f"{len(models)} models" if models else "no catalog"
         envs = provider_api_key_env(name)
@@ -396,10 +414,150 @@ def mcp_remove_command(name: str, project: bool) -> int:
     return 0
 
 
+@click.command("demo", context_settings=CONTEXT_SETTINGS, help="Run an offline demo; no API key needed.")
+def demo_command() -> int:
+    from tynex.ai.providers import faux
+
+    ensure_catalog({}, allow_fetch=False)
+    with tempfile.TemporaryDirectory(prefix="tynex-demo-") as cwd:
+        (Path(cwd) / "demo.txt").write_text(
+            "Tynex is a Python terminal coding agent with a TUI, headless modes, and an embeddable SDK.\n",
+            encoding="utf-8",
+        )
+        faux.reset_script(
+            [
+                {
+                    "events": [
+                        {"type": "toolcall", "id": "demo-1", "name": "read", "arguments": {"path": "demo.txt"}},
+                        {"type": "stop", "reason": "toolUse"},
+                    ]
+                },
+                {
+                    "events": [
+                        {
+                            "type": "text",
+                            "text": "Tynex gives Python teams one agent loop for the TUI, the CLI, and the SDK.",
+                        },
+                        {"type": "stop", "reason": "stop"},
+                    ]
+                },
+            ]
+        )
+        model = Model(
+            id="demo", name="Tynex Demo", provider="faux", api="faux", context_window=200_000, max_tokens=4_096
+        )
+        session = AgentSession(
+            cwd=cwd,
+            model=model,
+            tool_names=["read"],
+            no_session=True,
+            checkpoints=False,
+            mcp=False,
+            load_project=False,
+            permission_mode="accept-edits",
+        )
+        click.echo("Tynex demo - offline, no API key.")
+        click.echo("> Read demo.txt and summarize it in one sentence.\n")
+        try:
+            return run_print(session, "Read demo.txt and summarize it in one sentence.", quiet=False)
+        finally:
+            faux.reset_script(None)
+
+
+@click.command("doctor", context_settings=CONTEXT_SETTINGS, help="Check the local setup and credentials.")
+def doctor_command() -> int:
+    settings = load_settings(os.getcwd())
+    register_custom_providers(settings.get("providers") or {})
+    failures = 0
+
+    def report(ok: bool, label: str, detail: str, *, warning: bool = False) -> None:
+        nonlocal failures
+        status = "ok" if ok else ("warn" if warning else "FAIL")
+        if not ok and not warning:
+            failures += 1
+        click.echo(f"[{status}] {label}: {detail}")
+
+    report(sys.version_info >= (3, 12), "Python", sys.version.split()[0])
+    try:
+        config = config_dir()
+        report(os.access(config, os.W_OK), "config", str(config))
+    except OSError as exc:
+        report(False, "config", str(exc))
+
+    configured = [provider for provider in providers() if resolve_api_key(provider, settings)]
+    if configured:
+        report(True, "credentials", ", ".join(configured))
+    else:
+        report(False, "credentials", "none found - run `tynex login` or set a provider key", warning=True)
+
+    note = ensure_catalog(settings, allow_fetch=False)
+    if note:
+        report(False, "catalog", f"{note} - run `tynex models` to cache it", warning=True)
+    else:
+        count = sum(len(models_for_provider(provider)) for provider in providers())
+        report(bool(count), "catalog", f"{len(providers())} providers, {count} models")
+
+    found = shutil.which(shell_name)
+    report(found is not None, "shell", f"{shell_name} ({found or 'not found'})", warning=True)
+    report(os.access(os.getcwd(), os.W_OK), "workspace", os.getcwd())
+
+    if failures:
+        click.echo(f"\n{failures} check(s) failed.")
+        return 1
+    click.echo("\nReady. Run `tynex` to start.")
+    return 0
+
+
+_INIT_PERMISSIONS = """mode = "ask"
+
+[[rules]]
+tool = "bash"
+match = "rm -rf *"
+action = "deny"
+
+[[rules]]
+tool = "bash"
+match = "git *"
+action = "allow"
+"""
+
+_INIT_AGENTS = """# Project instructions
+
+- Run the test suite before finishing.
+- Keep changes focused and explain risky edits.
+"""
+
+_INIT_SETTINGS = '{\n  "permissionMode": "ask"\n}\n'
+
+
+@click.command("init", context_settings=CONTEXT_SETTINGS, help="Create starter project config.")
+@click.option("--global", "global_scope", is_flag=True, help="Write to the global config directory instead.")
+@click.option("--force", is_flag=True, help="Overwrite existing files.")
+def init_command(global_scope: bool, force: bool) -> None:
+    if global_scope:
+        base = config_dir()
+        targets = [(base / "settings.json", _INIT_SETTINGS), (base / "permissions.toml", _INIT_PERMISSIONS)]
+    else:
+        base = project_dir(os.getcwd())
+        base.mkdir(parents=True, exist_ok=True)
+        targets = [
+            (base / "settings.json", _INIT_SETTINGS),
+            (base / "permissions.toml", _INIT_PERMISSIONS),
+            (Path(os.getcwd()) / "AGENTS.md", _INIT_AGENTS),
+        ]
+    for path, content in targets:
+        if path.exists() and not force:
+            click.echo(f"skipped {path}")
+            continue
+        path.write_text(content, encoding="utf-8")
+        click.echo(f"created {path}")
+
+
 @click.command("models", context_settings=CONTEXT_SETTINGS, help="List provider models (all providers by default).")
 @click.argument("provider", required=False)
-def models_command(provider: str | None) -> int:
-    print_models(_settings(), provider)
+@click.option("--configured", is_flag=True, help="Only show providers with credentials or a local endpoint.")
+def models_command(provider: str | None, configured: bool) -> int:
+    print_models(_settings(), provider, configured=configured)
     return 0
 
 
@@ -511,6 +669,11 @@ class TynexGroup(click.Group):
 @click.option("--budget", metavar="SPEC", help="Hard cap: cost=USD (e.g. cost=2.50) or tokens=N (e.g. tokens=250000).")
 @click.option("--no-mcp", is_flag=True, help="Do not start MCP servers configured in settings.json.")
 @click.option("--no-session", is_flag=True, help="Do not persist the session to disk.")
+@click.option(
+    "--no-project",
+    is_flag=True,
+    help="Do not load project settings, permissions, extensions, prompts, skills, or context files. Built-in skill and prompt discovery is also disabled.",
+)
 @click.option("--append-system-prompt", metavar="TEXT", help="Append text to the system prompt.")
 @click.pass_context
 def cli(
@@ -525,12 +688,13 @@ def cli(
     budget: str | None,
     no_mcp: bool,
     no_session: bool,
+    no_project: bool,
     append_system_prompt: str | None,
 ) -> int | None:
     """Tynex — a minimal terminal coding agent harness.
 
-    Pass a prompt to run the agent, or pick a subcommand: ``login``, ``logout``,
-    ``mcp``, ``models``, ``sessions``.
+    Pass a prompt to run the agent, or pick a subcommand: ``demo``, ``doctor``,
+    ``init``, ``login``, ``logout``, ``mcp``, ``models``, ``sessions``.
     """
     if ctx.invoked_subcommand is not None:
         return None
@@ -549,7 +713,7 @@ def cli(
         permission_mode = "plan"
 
     cwd = os.getcwd()
-    settings = _settings()
+    settings = _settings(include_project=not no_project)
     chosen = model or settings.get("model")
     try:
         resolved_model = resolve_model_retry(chosen, settings) if chosen else None
@@ -577,6 +741,8 @@ def cli(
         permission_mode=permission_mode,
         budget=budget_limits,
         mcp=not no_mcp,
+        load_project=not no_project,
+        include_project_settings=not no_project,
     )
     if thinking and session.thinking != thinking:
         # A flag the session cannot honour must say so; silently running at
@@ -612,6 +778,9 @@ def cli(
     return run_interactive(session, initial_message=text or None)
 
 
+cli.add_command(demo_command)
+cli.add_command(doctor_command)
+cli.add_command(init_command)
 cli.add_command(login_command)
 cli.add_command(logout_command)
 cli.add_command(mcp_command)
