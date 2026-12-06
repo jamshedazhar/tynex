@@ -6,42 +6,75 @@ from typing import Any
 def select_option(
     title: str, options: list[str], *, input: Any = None, output: Any = None, selected: int = 0
 ) -> int | None:
-    """Arrow-key list selector."""
+    """Arrow-key list selector with type-to-filter."""
     from prompt_toolkit.application import Application
+    from prompt_toolkit.filters import Condition
     from prompt_toolkit.formatted_text import FormattedText
     from prompt_toolkit.key_binding import KeyBindings
+    from prompt_toolkit.keys import Keys
     from prompt_toolkit.layout import Layout, Window
     from prompt_toolkit.layout.controls import FormattedTextControl
     from prompt_toolkit.styles import Style
 
     if not options:
         return None
-    state = {"index": min(max(selected, 0), len(options) - 1)}
+    state = {"position": min(max(selected, 0), len(options) - 1), "query": ""}
+
+    def matches() -> list[int]:
+        query = state["query"].casefold()
+        return [index for index, option in enumerate(options) if query in option.casefold()]
 
     def render() -> FormattedText:
-        fragments: list[tuple[str, str]] = [("class:title", f"{title}\n")]
-        for index, option in enumerate(options):
-            is_selected = index == state["index"]
+        found = matches()
+        state["position"] = min(state["position"], max(len(found) - 1, 0))
+        fragments: list[tuple[str, str]] = [
+            ("class:title", f"{title}\n"),
+            ("class:hint", f"  filter: {state['query'] or '(type to search)'}\n"),
+        ]
+        for position, index in enumerate(found):
+            is_selected = position == state["position"]
             marker = "❯ " if is_selected else "  "  # noqa: RUF001 — intentional prompt glyph
-            fragments.append(("class:selected" if is_selected else "", f"{marker}{option}\n"))
-        fragments.append(("class:hint", "(↑/↓ to move, Enter to select, Esc to cancel)"))
+            fragments.append(("class:selected" if is_selected else "", f"{marker}{options[index]}\n"))
+        if not found:
+            fragments.append(("class:hint", "  no matches\n"))
+        fragments.append(("class:hint", "(↑/↓ to move, type to filter, Enter to select, Esc to cancel)"))
         return FormattedText(fragments)
 
     keys = KeyBindings()
 
     @keys.add("up")
-    @keys.add("k")
+    @keys.add("k", filter=Condition(lambda: not state["query"]))
     def _move_up(event: Any) -> None:
-        state["index"] = (state["index"] - 1) % len(options)
+        del event
+        found = matches()
+        if found:
+            state["position"] = (state["position"] - 1) % len(found)
 
     @keys.add("down")
-    @keys.add("j")
+    @keys.add("j", filter=Condition(lambda: not state["query"]))
     def _move_down(event: Any) -> None:
-        state["index"] = (state["index"] + 1) % len(options)
+        del event
+        found = matches()
+        if found:
+            state["position"] = (state["position"] + 1) % len(found)
 
     @keys.add("enter")
     def _accept(event: Any) -> None:
-        event.app.exit(result=state["index"])
+        found = matches()
+        if found:
+            event.app.exit(result=found[min(state["position"], len(found) - 1)])
+
+    @keys.add("backspace")
+    def _backspace(event: Any) -> None:
+        del event
+        state["query"] = state["query"][:-1]
+        state["position"] = 0
+
+    @keys.add(Keys.Any)
+    def _type(event: Any) -> None:
+        if event.data and event.data.isprintable():
+            state["query"] += event.data
+            state["position"] = 0
 
     @keys.add("escape")
     @keys.add("c-c")

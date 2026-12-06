@@ -708,6 +708,11 @@ def test_select_option_vim_keys():
     assert drive_select(["j", "k", ENTER]) == 0
 
 
+def test_select_option_type_to_filter():
+    assert drive_select(["bet", ENTER]) == 1
+    assert drive_select(["ga", ENTER]) == 2
+
+
 def test_select_option_cancels_on_ctrl_c():
     assert drive_select(["\x03"]) is None
 

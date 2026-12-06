@@ -5,11 +5,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from tynex.ai.models import format_model, format_model_details, format_tokens, provider_label, providers
+from tynex.ai.models import format_model, format_model_details, format_tokens, provider_label, provider_spec, providers
 from tynex.ai.providers.base import THINKING_LEVELS, clamp_thinking
 from tynex.coding.model_catalog import ensure_catalog, ensure_models
 from tynex.coding.session import export_session_to_html, export_session_to_jsonl, find_session, list_sessions
-from tynex.coding.settings import remember_setting
+from tynex.coding.settings import remember_setting, resolve_api_key
 from tynex.coding.skills import read_skill_instructions
 
 if TYPE_CHECKING:
@@ -52,7 +52,14 @@ def list_models(session: "AgentSession", console: "Console") -> None:
 def provider_options(session: "AgentSession") -> tuple[list[str], list[str]]:
     ensure_catalog(session.settings)
     current = session.model.provider if session.model is not None else None
-    ordered = sorted(providers(), key=lambda provider: provider != current)
+
+    def rank(provider: str) -> int:
+        if provider == current:
+            return 0
+        spec = provider_spec(provider)
+        return 1 if resolve_api_key(provider, session.settings) or (spec is not None and spec.local) else 2
+
+    ordered = sorted(providers(), key=lambda provider: (rank(provider), provider.casefold()))
     labels = [f"{'● ' if provider == current else '  '}{provider_label(provider)} ({provider})" for provider in ordered]
     return labels, ordered
 
